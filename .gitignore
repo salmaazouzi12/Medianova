@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Python
 __pycache__/
 *.py[cod]
@@ -75,3 +76,19 @@ Thumbs.db
 
 # PDF exports
 *.pdf
+=======
+**/__pycache__/
+.venv
+**.pyc
+test_data/
+.DS_Store
+*.jpeg
+*.mp3
+*.mp4
+*.json
+*.txt
+test_folder/
+**toast.py
+db_connection.py
+*.db
+>>>>>>> 0b3d8a52b723732578f41ab7b6407d8e0692b2f3

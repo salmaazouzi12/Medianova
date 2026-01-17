@@ -1,0 +1,16 @@
+#Python 3.12.3
+fastapi
+uvicorn
+SQLAlchemy>=2.0
+psycopg2-binary
+pydantic
+python-dotenv
+python-jose
+passlib[bcrypt] 
+python-multipart
+requests
+
+numpy>=1.24.0
+sentence-transformers>=2.2.0
+faiss-cpu>=1.7.0
+torch>=2.0.0

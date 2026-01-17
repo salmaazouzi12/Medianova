@@ -1,0 +1,45 @@
+version: "3.9"
+
+services:
+  db:
+    image: postgres:15
+    environment:
+      POSTGRES_USER: salma
+      POSTGRES_PASSWORD: salma_password
+      POSTGRES_DB: influencer_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U salma -d influencer_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  api:
+     build:
+      context: .
+      dockerfile: Dockerfile
+     environment:
+      DATABASE_URL: postgresql+psycopg2://salma:salma_password@db:5432/influencer_db
+     depends_on:
+      db:
+        condition: service_healthy
+     ports:
+      - "8000:8000"
+     volumes:
+      - ./data:/app/data
+     command:
+      - uvicorn
+      - matchmaker_api:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --reload
+                  
+
+volumes:
+  db_data:
+

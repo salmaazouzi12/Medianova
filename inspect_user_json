@@ -1,0 +1,102 @@
+import json, os, sys, re
+
+# path to the saved user JSON produced earlier
+PATH = os.path.join("data", "user_metadata", "yasmine.mabroukk.json")
+
+def find_ids_in_rehydration(j):
+    ids = []
+    if not isinstance(j, dict):
+        return ids
+    default = j.get("__DEFAULT_SCOPE__", {})
+    search_spaces = []
+    if isinstance(default, dict):
+        search_spaces.extend(default.values())
+    search_spaces.append(j)
+    for space in search_spaces:
+        if not isinstance(space, dict):
+            continue
+        for key in ("ItemModule", "itemModule", "item_list", "itemList", "awemeList", "aweme_list"):
+            if key in space:
+                val = space[key]
+                if isinstance(val, dict):
+                    for k in val.keys():
+                        ids.append(str(k))
+                elif isinstance(val, list):
+                    for item in val:
+                        if isinstance(item, dict):
+                            vid = item.get("id") or item.get("itemId") or item.get("video", {}).get("id") or item.get("awemeId")
+                            if vid:
+                                ids.append(str(vid))
+                        else:
+                            ids.append(str(item))
+    # dedupe preserve order
+    seen = set(); out = []
+    for i in ids:
+        if i not in seen:
+            seen.add(i); out.append(i)
+    return out
+
+def find_ids_in_html_text(raw_json):
+    # sometimes the raw contains HTML or URLs; stringify and regex
+    s = json.dumps(raw_json)
+    ids = []
+    for m in re.finditer(r"/@[^/]+/video/(\d+)", s):
+        ids.append(m.group(1))
+    for m in re.finditer(r"https?://(?:www\.)?tiktok\.com/@[^/]+/video/(\d+)", s):
+        ids.append(m.group(1))
+    seen = set(); out = []
+    for i in ids:
+        if i not in seen:
+            seen.add(i); out.append(i)
+    return out
+
+def main():
+    if not os.path.exists(PATH):
+        print("File not found:", PATH); return
+    j = json.load(open(PATH, "r", encoding="utf-8"))
+    # top-level convenience
+    user = j.get("user") or j.get("user", {})
+    # handle nested case in your file where 'user' key contains another 'user'
+    if isinstance(user, dict) and "user" in user:
+        user = user["user"]
+
+    print("username:", user.get("uniqueId") or user.get("uniqueID") or "—")
+    print("nickname:", user.get("nickname"))
+    print("privateAccount:", user.get("privateAccount", user.get("private_account", None)))
+    print("videoCount (statsV2/videoCount):", j.get("statsV2", {}).get("videoCount") or j.get("stats", {}).get("videoCount") or user.get("videoCount"))
+    print()
+
+    # 1) check canonical itemList field
+    itemlist = j.get("itemList", [])
+    print("itemList length (top-level):", len(itemlist))
+    if itemlist:
+        print("sample itemList:", itemlist[:20])
+    print()
+
+    # 2) search rehydration for ItemModule / awemeList / itemList
+    raw = j.get("raw", j)
+    ids = find_ids_in_rehydration(raw)
+    print("IDs found in rehydration structures:", len(ids))
+    if ids:
+        print(ids[:20])
+    print()
+
+    # 3) regex-search the raw JSON for /@user/video/<id> urls
+    ids2 = find_ids_in_html_text(raw)
+    print("IDs found by regex in raw (links):", len(ids2))
+    if ids2:
+        print(ids2[:20])
+    print()
+
+    # 4) if nothing found, print where user object is and a short raw excerpt for debugging
+    if not (itemlist or ids or ids2):
+        # show brief paths that exist in raw
+        print("No video IDs discovered. Showing available top-level keys in __DEFAULT_SCOPE__:")
+        default = raw.get("__DEFAULT_SCOPE__", {})
+        print(", ".join(list(default.keys())[:40]))
+        print("\nYou can inspect the saved JSON 'raw' to see what TikTok returned.")
+    else:
+        print("If IDs were found above, you can add them to the tracker or run content scraping next.")
+
+if __name__ == "__main__":
+    main()
