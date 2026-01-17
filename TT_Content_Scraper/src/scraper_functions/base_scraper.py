@@ -1,3 +1,4 @@
+import html
 import logging
 import json
 import logging
@@ -9,7 +10,7 @@ import json
 from pprint import pprint
 import ssl
 import time
-
+import re
 
 from ._filter_tiktok_data import _filter_tiktok_data
 
@@ -92,18 +93,107 @@ class BaseScraper():
 
         return sorted_metadata, link_to_binaries
 
+    def _find_ids_in_rehydration(self, rehydration_json):
+        """
+        Search the rehydration JSON for common places that hold video items.
+        Returns a list of video-id strings (may be empty).
+        """
+        ids = []
+        if not isinstance(rehydration_json, dict):
+            return ids
+
+        # If __DEFAULT_SCOPE__ present, search its nested dicts
+        default_scope = rehydration_json.get("__DEFAULT_SCOPE__", {})
+        search_spaces = []
+        if isinstance(default_scope, dict):
+            search_spaces.extend(default_scope.values())
+        else:
+            search_spaces.append(default_scope)
+
+        # Also search top-level
+        search_spaces.append(rehydration_json)
+
+        for space in search_spaces:
+            if not isinstance(space, dict):
+                continue
+
+            # Common keys that may contain lists or dicts of items
+            # ItemModule often maps id -> item object
+            # itemList / item_list may be a list of ids or dicts
+            for key in ("ItemModule", "itemModule", "item_list", "itemList", "awemeList", "aweme_list"):
+                if key in space:
+                    val = space[key]
+                    # If dict (ItemModule): keys are ids
+                    if isinstance(val, dict):
+                        for k in val.keys():
+                            ids.append(str(k))
+                    # If list: items may be dicts or bare ids
+                    elif isinstance(val, list):
+                        for item in val:
+                            if isinstance(item, dict):
+                                # try common id fields
+                                vid = item.get("id") or item.get("itemId") or item.get("video", {}).get("id") or item.get("awemeId")
+                                if vid:
+                                    ids.append(str(vid))
+                            else:
+                                ids.append(str(item))
+            # Additionally check for nested 'itemList' inside known structures
+            if "webapp.user-detail" in space and isinstance(space["webapp.user-detail"], dict):
+                udetail = space["webapp.user-detail"]
+                if isinstance(udetail, dict):
+                    candidate = udetail.get("itemList") or udetail.get("item_list") or []
+                    if isinstance(candidate, list):
+                        for item in candidate:
+                            if isinstance(item, dict):
+                                vid = item.get("id") or item.get("itemId") or item.get("video", {}).get("id")
+                                if vid:
+                                    ids.append(str(vid))
+                            else:
+                                ids.append(str(item))
+
+        # remove duplicates while preserving order
+        seen = set()
+        unique_ids = []
+        for i in ids:
+            if i not in seen:
+                seen.add(i)
+                unique_ids.append(i)
+        return unique_ids
+
+    def _find_ids_in_html(self, username, html_text):
+        """
+        Fallback: parse HTML anchor links for /@username/video/<id> and return list of ids.
+        """
+        ids = []
+        # find all /@.../video/<id> occurrences
+        pattern = re.compile(r"/@[^/]+/video/(\d+)")
+        for m in pattern.finditer(html_text):
+            ids.append(m.group(1))
+
+        # also check for data-attributes or JS that contain video urls
+        # e.g. "https://www.tiktok.com/@user/video/12345"
+        full_url_pattern = re.compile(r"https?://(?:www\.)?tiktok\.com/@[^/]+/video/(\d+)")
+        for m in full_url_pattern.finditer(html_text):
+            ids.append(m.group(1))
+
+        # remove duplicates while preserving order
+        seen = set()
+        unique_ids = []
+        for i in ids:
+            if i not in seen:
+                seen.add(i)
+                unique_ids.append(i)
+        return unique_ids
+
     def scrape_user(self, username : str) -> dict:
         """
         Scrapes a single user page based on the username.
 
-        Parameters
-        ----------
-        username : str 
-            The username of the profile. It can be found in the URL when opening the profile via a web browser. Insert the username with or without an "@"
-
-        download_metadata : bool
-            True = The metadata is downloaded to the output folder specifed when initiating the TT_Scraper Class. 
-            False = The metadata is returned as an output of this function.
+        Returns a dict that contains at least:
+        - "user": user info dict (same as before)
+        - "itemList": list of that user's recent item ids (strings)
+        - "stats": user stats dict (if present)
+        - "raw": the full rehydration JSON (for debugging / future uses)
         """
         if "@" in username:
             username = str.replace(username, "@", "")
@@ -113,12 +203,64 @@ class BaseScraper():
         soup = BeautifulSoup(response.text, "html.parser")
         rehydration_data = soup.find('script', attrs={'id':"__UNIVERSAL_DATA_FOR_REHYDRATION__"})
 
-        rehydration_data_json = json.loads(rehydration_data.string)
+        rehydration_data_json = {}
+        try:
+            if rehydration_data and rehydration_data.string:
+                rehydration_data_json = json.loads(rehydration_data.string)
+        except Exception:
+            rehydration_data_json = {}
 
-        # filtering html data
-        user_data = rehydration_data_json["__DEFAULT_SCOPE__"]["webapp.user-detail"]["userInfo"]
-        
-        return user_data
+        # filtering html data - try to get the user dict (best-effort)
+        user_data = {}
+        stats = {}
+        item_list = []
+
+        try:
+            user_data = rehydration_data_json.get("__DEFAULT_SCOPE__", {}).get("webapp.user-detail", {}).get("userInfo", {}) or {}
+            stats = rehydration_data_json.get("__DEFAULT_SCOPE__", {}).get("webapp.user-detail", {}).get("stats", {}) or rehydration_data_json.get("__DEFAULT_SCOPE__", {}).get("webapp.user-detail", {}).get("statsV2", {}) or {}
+        except Exception:
+            user_data = {}
+
+        # 1) preferred: explicit itemList in user-scope
+        try:
+            item_list = rehydration_data_json.get("__DEFAULT_SCOPE__", {}).get("webapp.user-detail", {}).get("itemList", []) or \
+                        rehydration_data_json.get("__DEFAULT_SCOPE__", {}).get("webapp.user-detail", {}).get("item_list", []) or []
+        except Exception:
+            item_list = []
+
+        # 2) try to find items in other common parts of the rehydration JSON (ItemModule, awemeList, etc.)
+        if not item_list:
+            found_ids = self._find_ids_in_rehydration(rehydration_data_json)
+            if found_ids:
+                item_list = found_ids
+
+        # 3) fallback to parsing HTML for /@username/video/<id> links
+        if not item_list:
+            try:
+                html_text = response.text or ""
+                found_ids = self._find_ids_in_html(username, html_text)
+                if found_ids:
+                    item_list = found_ids
+            except Exception:
+                item_list = []
+
+        # canonicalize item_list: ensure list of strings and unique (preserve order)
+        canonical_item_list = []
+        seen = set()
+        for it in item_list:
+            if it is None:
+                continue
+            s = str(it)
+            if s not in seen:
+                seen.add(s)
+                canonical_item_list.append(s)
+
+        return {
+            "user": user_data,
+            "itemList": canonical_item_list,
+            "stats": stats,
+            "raw": rehydration_data_json
+        }
 
     def scrape_binaries(self, links) -> dict:
         audio_binary = None

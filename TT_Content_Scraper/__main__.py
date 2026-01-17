@@ -9,7 +9,7 @@ import sys
 import os
 from pathlib import Path
 from typing import Optional, List
-
+from collections import Counter
 from .tt_content_scraper import TT_Content_Scraper
 from .src.object_tracker_db import ObjectTracker, ObjectStatus
 

@@ -92,6 +92,10 @@ class TT_Content_Scraper(ObjectTracker):
         self.mark_completed(id, filepath)
         self.n_scraped_total += 1
 
+     
+
+
+
     def _content_action_protocol(self, id, scrape_files):
         filepath = os.path.join(self.output_files_fp, "content_metadata/", f"{id}.json")
         Path(self.output_files_fp, "content_metadata/").mkdir(parents=True, exist_ok=True)
