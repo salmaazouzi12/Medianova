@@ -1,0 +1,77 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+env/
+ENV/
+*.egg-info/
+dist/
+build/
+
+# Node
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+dist/
+build/
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+*.env
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+progress_tracking/*.db
+
+# Data files (videos, images - too large for GitHub)
+data/content_files/
+data/avatars/*.jpg
+data/avatars/*.jpeg
+data/avatars/*.png
+data/content_metadata/*.json
+data/user_metadata/*.json
+
+# Keep directory structure but ignore content
+!data/avatars/.gitkeep
+!data/content_files/.gitkeep
+!data/content_metadata/.gitkeep
+!data/user_metadata/.gitkeep
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Logs
+*.log
+logs/
+
+# Semantic search index
+data/semantic_index/
+
+# Docker
+*.tar
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+
+# OS
+Thumbs.db
+.DS_Store
+
+# PDF exports
+*.pdf

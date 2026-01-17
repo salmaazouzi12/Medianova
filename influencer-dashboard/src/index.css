@@ -1,0 +1,14 @@
+/* Fonts MUST come first */
+@import url("https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap");
+
+/* Tailwind layers */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Global styles */
+body {
+  font-family: "Poppins", system-ui, sans-serif;
+  background-color: #f7f7fb;
+}
+
